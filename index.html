@@ -18,7 +18,8 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:#fff;font:17px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;
  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow:hidden;user-select:none;-webkit-user-select:none}
 header{display:flex;align-items:center;gap:10px;padding:10px 16px}
-header h1{font-size:20px;margin:0;flex:1}
+header #deck{flex:1;font-weight:600}
+header #filter{max-width:42%}
 button{font:inherit;border:0;border-radius:14px;cursor:pointer;min-height:44px;padding:0 14px;color:inherit;background:rgba(255,255,255,.12)}
 button:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
 select{font:inherit;font-size:16px;min-height:44px;border-radius:14px;border:0;padding:0 10px;background:rgba(255,255,255,.12);color:#fff}
@@ -52,7 +53,7 @@ dialog p{margin:6px 0;color:var(--mut);font-size:15px}
 </head>
 <body>
 <header>
-  <h1>Karten</h1>
+  <select id="deck" aria-label="Колода"></select>
   <select id="filter" aria-label="Какие карточки показывать">
     <option value="all">Все</option>
     <option value="todo">Кроме зелёных</option>
@@ -68,15 +69,22 @@ dialog p{margin:6px 0;color:var(--mut);font-size:15px}
 <input type="file" id="file" accept=".json,.tsv,.txt,.csv,application/json,text/plain" hidden>
 
 <dialog id="menu">
-  <h2>Колода</h2>
+  <h2 id="menuTitle">Колода</h2>
   <p id="menuInfo"></p>
   <button id="impBtn">Загрузить файл колоды</button>
+  <button id="renBtn">Переименовать колоду</button>
   <button id="shufBtn">Перемешать порядок</button>
   <button id="startBtn">Начать с первой карточки</button>
   <button id="swapBtn">Сначала показывать немецкий</button>
   <button id="resetBtn" class="danger">Сбросить все цвета</button>
   <button id="delBtn" class="danger">Удалить колоду</button>
   <button id="closeBtn">Закрыть</button>
+</dialog>
+<dialog id="rename">
+  <h2>Название колоды</h2>
+  <input id="renInput" style="font:inherit;font-size:16px;width:100%;min-height:44px;border-radius:12px;border:1px solid #888;padding:0 10px">
+  <button id="renOk">Сохранить</button>
+  <button id="renNo">Отмена</button>
 </dialog>
 <dialog id="confirm">
   <h2 id="cTitle"></h2>
@@ -88,37 +96,46 @@ dialog p{margin:6px 0;color:var(--mut);font-size:15px}
 
 <script>
 {
-const KEY='karten.v1';
+const KEY='karten.v2',OLD='karten.v1';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let st={cards:[],pos:0,filter:'all',flipped:false,deFirst:false};
-try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.cards))st={...st,...s}}catch(e){}
+const newDeck=(name,cards=[])=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,cards,pos:0,filter:'all',flipped:false});
+let st={decks:[],cur:null,deFirst:false};
+try{
+  const s=JSON.parse(localStorage.getItem(KEY)||'null');
+  if(s&&Array.isArray(s.decks))st={...st,...s};
+  else{const o=JSON.parse(localStorage.getItem(OLD)||'null');
+    if(o&&Array.isArray(o.cards)&&o.cards.length){const d=newDeck('Моя колода',o.cards);d.pos=o.pos||0;d.filter=o.filter||'all';st.decks=[d];st.cur=d.id;st.deFirst=!!o.deFirst}}
+}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){toast('Не удалось сохранить прогресс')}};
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
-const match=c=>({all:1,todo:c.s!==1,red:c.s===3,yellow:c.s===2,new:!c.s})[st.filter];
-function findFrom(i,dir=1){const n=st.cards.length;for(let k=0;k<n;k++){const j=((i+dir*k)%n+n)%n;if(match(st.cards[j]))return j}return -1}
-
+const D=()=>st.decks.find(d=>d.id===st.cur)||st.decks[0];
+const match=(c,f)=>({all:1,todo:c.s!==1,red:c.s===3,yellow:c.s===2,new:!c.s})[f];
+function findFrom(d,i,dir=1){const n=d.cards.length;for(let k=0;k<n;k++){const j=((i+dir*k)%n+n)%n;if(match(d.cards[j],d.filter))return j}return -1}
 function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,2200)}
 
 function render(){
-  $('filter').value=st.filter;
-  const n=st.cards.length,cnt=[0,0,0,0];st.cards.forEach(c=>cnt[c.s||0]++);
+  const d=D();if(d)st.cur=d.id;
+  $('deck').innerHTML=st.decks.length?st.decks.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} (${x.cards.length})</option>`).join('')+'<option value="__add">+ Загрузить колоду…</option>':'<option>Нет колод</option>';
+  if(d)$('deck').value=d.id;
+  $('filter').value=d?d.filter:'all';$('filter').disabled=!d;
+  const n=d?d.cards.length:0,cnt=[0,0,0,0];if(d)d.cards.forEach(c=>cnt[c.s||0]++);
   $('stats').innerHTML=n?[['var(--g)','зелёные',cnt[1]],['var(--y)','жёлтые',cnt[2]],['var(--r)','красные',cnt[3]],['rgba(255,255,255,.4)','новые',cnt[0]]]
     .map(([c,l,v])=>`<span><b style="background:${c}"></b>${l}: ${v}</span>`).join(''):'';
   $('bar').innerHTML=n?[[cnt[1],'var(--g)'],[cnt[2],'var(--y)'],[cnt[3],'var(--r)']].map(([v,c])=>`<i style="width:${v/n*100}%;background:${c}"></i>`).join(''):'';
   const m=$('main');
-  if(!n){m.innerHTML=`<div class="empty"><div style="font-size:22px;font-weight:600">Колода пуста</div><div>Загрузи файл колоды (.json), который я подготовлю из твоего текста.</div><button id="eImp" style="background:#fff;color:#14213d;font-weight:600">Загрузить файл</button></div>`;$('eImp').onclick=()=>$('file').click();return}
-  const i=findFrom(st.pos);
-  if(i<0){m.innerHTML=`<div class="empty"><div style="font-size:22px;font-weight:600">В этом фильтре карточек нет</div><button id="eAll">Показать все</button></div>`;$('eAll').onclick=()=>{st.filter='all';save();render()};return}
-  if(i!==st.pos){st.pos=i;st.flipped=false;save()}
-  const c=st.cards[i],showDe=st.flipped!==st.deFirst;
+  if(!n){m.innerHTML=`<div class="empty"><div style="font-size:22px;font-weight:600">${d?'Колода пуста':'Колод пока нет'}</div><div>Загрузи файл колоды (.json), который я подготовлю из твоего текста.</div><button id="eImp" style="background:#fff;color:#14213d;font-weight:600">Загрузить файл</button></div>`;$('eImp').onclick=()=>$('file').click();return}
+  const i=findFrom(d,d.pos);
+  if(i<0){m.innerHTML=`<div class="empty"><div style="font-size:22px;font-weight:600">В этом фильтре карточек нет</div><button id="eAll">Показать все</button></div>`;$('eAll').onclick=()=>{d.filter='all';save();render()};return}
+  if(i!==d.pos){d.pos=i;d.flipped=false;save()}
+  const c=d.cards[i],showDe=d.flipped!==st.deFirst;
   m.innerHTML=`<div id="card" class="s${c.s||0}" role="button" tabindex="0" aria-label="Перевернуть карточку">
     <span class="side">${showDe?'Deutsch':'Русский'}</span><span class="num">${i+1} / ${n}</span>
     <div class="txt">${esc(showDe?c.de:(c.ru||'— перевода нет —'))}</div>
-    ${st.flipped?`<div class="sub">${esc(showDe?c.ru:c.de)}</div>`:''}
-    <span class="hint">${st.flipped?'':'нажми, чтобы перевернуть'}</span></div>
+    ${d.flipped?`<div class="sub">${esc(showDe?c.ru:c.de)}</div>`:''}
+    <span class="hint">${d.flipped?'':'нажми, чтобы перевернуть'}</span></div>
     <div class="btns"><button id="bg">Знаю</button><button id="by">Сомневаюсь</button><button id="br">Не знаю</button></div>
     <div class="nav"><button id="prev">← Назад</button><button id="next">Пропустить →</button></div>`;
   $('card').onclick=flip;
@@ -126,38 +143,46 @@ function render(){
   $('bg').onclick=()=>mark(1);$('by').onclick=()=>mark(2);$('br').onclick=()=>mark(3);
   $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
 }
-function flip(){st.flipped=!st.flipped;save();render()}
-function step(d){const n=st.cards.length;const j=findFrom(((st.pos+d)%n+n)%n,d);if(j>=0)st.pos=j;st.flipped=false;save();render()}
-function mark(s){const c=st.cards[st.pos];c.s=s;const n=st.cards.length;
-  const j=findFrom((st.pos+1)%n);st.pos=j<0?st.pos:j;st.flipped=false;save();render()}
+function flip(){const d=D();d.flipped=!d.flipped;save();render()}
+function step(k){const d=D(),n=d.cards.length;const j=findFrom(d,((d.pos+k)%n+n)%n,k);if(j>=0)d.pos=j;d.flipped=false;save();render()}
+function mark(s){const d=D();d.cards[d.pos].s=s;const j=findFrom(d,(d.pos+1)%d.cards.length);if(j>=0)d.pos=j;d.flipped=false;save();render()}
 
-function parse(text,name){
-  text=text.replace(/^\uFEFF/,'');
-  let items=[];
-  if(/^\s*[\[{]/.test(text)){const d=JSON.parse(text);const arr=Array.isArray(d)?d:(d.cards||[]);items=arr.map(x=>({de:String(x.de||'').trim(),ru:String(x.ru||'').trim()}))}
+function parse(text){
+  text=text.replace(/^\uFEFF/,'');let items=[],name='';
+  if(/^\s*[\[{]/.test(text)){const d=JSON.parse(text);const arr=Array.isArray(d)?d:(d.cards||[]);name=Array.isArray(d)?'':String(d.name||'');items=arr.map(x=>({de:String(x.de||'').trim(),ru:String(x.ru||'').trim()}))}
   else items=text.split(/\r?\n/).map(l=>l.split('\t')).filter(p=>p.length>=2).map(([de,ru])=>({de:de.trim(),ru:ru.trim()}));
-  return items.filter(x=>x.de);
+  return {name,items:items.filter(x=>x.de)};
 }
 $('file').onchange=async e=>{
-  const f=e.target.files[0];e.target.value='';if(!f)return;
+  const f=e.target.files[0];e.target.value='';if(!f){render();return}
   try{
-    const items=parse(await f.text(),f.name);
-    if(!items.length){toast('В файле не нашлось карточек');return}
-    const byDe=new Map(st.cards.map(c=>[c.de,c]));let added=0,upd=0;
-    for(const it of items){const c=byDe.get(it.de);if(c){if(it.ru&&c.ru!==it.ru){c.ru=it.ru;upd++}}else{const nc={de:it.de,ru:it.ru,s:0};st.cards.push(nc);byDe.set(it.de,nc);added++}}
-    save();$('menu').close();render();toast(`Добавлено: ${added}${upd?`, обновлено: ${upd}`:''}`);
-  }catch(err){toast('Не получилось прочитать файл')}
+    const {name,items}=parse(await f.text());
+    if(!items.length){toast('В файле не нашлось карточек');render();return}
+    const nm=(name||f.name.replace(/\.[^.]+$/,'').replace(/[-_]+/g,' ')).trim()||'Колода';
+    let d=st.decks.find(x=>x.name===nm),fresh=!d;
+    if(!d){d=newDeck(nm);st.decks.push(d)}
+    const byDe=new Map(d.cards.map(c=>[c.de,c]));let added=0,upd=0;
+    for(const it of items){const c=byDe.get(it.de);if(c){if(it.ru&&c.ru!==it.ru){c.ru=it.ru;upd++}}else{const nc={de:it.de,ru:it.ru,s:0};d.cards.push(nc);byDe.set(it.de,nc);added++}}
+    st.cur=d.id;save();$('menu').close();render();
+    toast(fresh?`Новая колода «${nm}»: ${added} карточек`:`«${nm}»: добавлено ${added}${upd?`, обновлено ${upd}`:''}`);
+  }catch(err){toast('Не получилось прочитать файл');render()}
 };
 function ask(title,text,fn){$('cTitle').textContent=title;$('cText').textContent=text;$('cYes').onclick=()=>{$('confirm').close();fn()};$('confirm').showModal()}
-$('filter').onchange=e=>{st.filter=e.target.value;st.flipped=false;save();render()};
-$('menuBtn').onclick=()=>{$('menuInfo').textContent=`Карточек: ${st.cards.length}. Прогресс хранится на этом телефоне.`;$('swapBtn').textContent=st.deFirst?'Сначала показывать русский':'Сначала показывать немецкий';$('menu').showModal()};
+$('deck').onchange=e=>{if(e.target.value==='__add'){$('file').click();return}st.cur=e.target.value;save();render()};
+$('filter').onchange=e=>{const d=D();if(!d)return;d.filter=e.target.value;d.flipped=false;save();render()};
+$('menuBtn').onclick=()=>{const d=D();$('menuTitle').textContent=d?d.name:'Колоды';$('menuInfo').textContent=`Колод: ${st.decks.length}${d?`, в этой карточек: ${d.cards.length}`:''}. Прогресс хранится на этом телефоне.`;
+  for(const id of['renBtn','shufBtn','startBtn','resetBtn','delBtn'])$(id).hidden=!d;
+  $('swapBtn').textContent=st.deFirst?'Сначала показывать русский':'Сначала показывать немецкий';$('menu').showModal()};
 $('closeBtn').onclick=()=>$('menu').close();
 $('impBtn').onclick=()=>$('file').click();
-$('startBtn').onclick=()=>{st.pos=0;st.flipped=false;save();$('menu').close();render()};
-$('swapBtn').onclick=()=>{st.deFirst=!st.deFirst;st.flipped=false;save();$('menu').close();render()};
-$('shufBtn').onclick=()=>ask('Перемешать карточки?','Цвета сохранятся, поменяется только порядок.',()=>{const a=st.cards;for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}st.pos=0;st.flipped=false;save();$('menu').close();render()});
-$('resetBtn').onclick=()=>ask('Сбросить все цвета?','Все карточки снова станут новыми.',()=>{st.cards.forEach(c=>c.s=0);st.pos=0;save();$('menu').close();render()});
-$('delBtn').onclick=()=>ask('Удалить колоду?','Карточки и прогресс будут удалены с телефона.',()=>{st.cards=[];st.pos=0;save();$('menu').close();render()});
+$('renBtn').onclick=()=>{$('menu').close();$('renInput').value=D().name;$('rename').showModal()};
+$('renOk').onclick=()=>{const v=$('renInput').value.trim();if(v){D().name=v;save();render()}$('rename').close()};
+$('renNo').onclick=()=>$('rename').close();
+$('startBtn').onclick=()=>{const d=D();d.pos=0;d.flipped=false;save();$('menu').close();render()};
+$('swapBtn').onclick=()=>{st.deFirst=!st.deFirst;save();$('menu').close();render()};
+$('shufBtn').onclick=()=>ask('Перемешать карточки?','Цвета сохранятся, поменяется только порядок.',()=>{const a=D().cards;for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}D().pos=0;D().flipped=false;save();$('menu').close();render()});
+$('resetBtn').onclick=()=>ask('Сбросить все цвета?','Все карточки этой колоды снова станут новыми.',()=>{const d=D();d.cards.forEach(c=>c.s=0);d.pos=0;save();$('menu').close();render()});
+$('delBtn').onclick=()=>ask(`Удалить колоду «${D().name}»?`,'Карточки и прогресс этой колоды будут удалены с телефона.',()=>{st.decks=st.decks.filter(x=>x.id!==st.cur);st.cur=st.decks[0]?.id||null;save();$('menu').close();render()});
 render();
 }
 </script>
