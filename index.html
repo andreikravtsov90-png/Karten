@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Karten</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Karten">
+<meta name="theme-color" content="#14213d">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{color-scheme:light dark;--bg:#14213d;--card:light-dark(#fff,#1f2d4d);--ink:light-dark(#14213d,#eef1f7);--mut:light-dark(#5b6680,#a9b3c9);--g:#2e9e5b;--y:#f2b705;--r:#d64545}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:#fff;font:17px/1.45 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow:hidden;user-select:none;-webkit-user-select:none}
+header{display:flex;align-items:center;gap:10px;padding:10px 16px}
+header h1{font-size:20px;margin:0;flex:1}
+button{font:inherit;border:0;border-radius:14px;cursor:pointer;min-height:44px;padding:0 14px;color:inherit;background:rgba(255,255,255,.12)}
+button:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+select{font:inherit;font-size:16px;min-height:44px;border-radius:14px;border:0;padding:0 10px;background:rgba(255,255,255,.12);color:#fff}
+select option{color:#000}
+.stats{display:flex;gap:14px;padding:0 16px 8px;font-size:14px;color:#c9d1e3;flex-wrap:wrap}
+.stats b{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px}
+.bar{height:6px;margin:0 16px;border-radius:3px;background:rgba(255,255,255,.15);display:flex;overflow:hidden}
+.bar i{display:block;height:100%}
+main{flex:1;display:flex;flex-direction:column;padding:14px 16px;gap:14px}
+#card{flex:1;background:var(--card);color:var(--ink);border-radius:24px;padding:24px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;position:relative;cursor:pointer;border:6px solid transparent;transition:border-color .15s}
+#card .side{position:absolute;top:14px;left:18px;font-size:13px;color:var(--mut)}
+#card .num{position:absolute;top:14px;right:18px;font-size:13px;color:var(--mut)}
+#card .txt{font-size:clamp(22px,6vw,34px);line-height:1.25;font-weight:600;overflow-wrap:anywhere}
+#card .sub{margin-top:18px;font-size:18px;color:var(--mut)}
+#card .hint{position:absolute;bottom:14px;font-size:13px;color:var(--mut)}
+#card.s1{border-color:var(--g)}#card.s2{border-color:var(--y)}#card.s3{border-color:var(--r)}
+.btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.btns button{min-height:64px;font-weight:600;color:#fff;font-size:15px;padding:0 6px}
+#bg{background:var(--g)}#by{background:var(--y);color:#14213d}#br{background:var(--r)}
+.nav{display:flex;gap:10px}.nav button{flex:1}
+.empty{flex:1;display:flex;flex-direction:column;justify-content:center;gap:14px;text-align:center;padding:20px}
+dialog{border:0;border-radius:20px;padding:20px;max-width:440px;width:calc(100% - 32px);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:rgba(0,0,0,.55)}
+dialog h2{margin:0 0 10px;font-size:20px}
+dialog button{background:light-dark(#eef1f7,#2b3a5e);width:100%;margin-top:8px}
+dialog .danger{background:var(--r);color:#fff}
+dialog p{margin:6px 0;color:var(--mut);font-size:15px}
+#toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#000c;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Karten</h1>
+  <select id="filter" aria-label="Какие карточки показывать">
+    <option value="all">Все</option>
+    <option value="todo">Кроме зелёных</option>
+    <option value="red">Только красные</option>
+    <option value="yellow">Только жёлтые</option>
+    <option value="new">Только новые</option>
+  </select>
+  <button id="menuBtn" aria-label="Меню">☰</button>
+</header>
+<div class="stats" id="stats"></div>
+<div class="bar" id="bar"></div>
+<main id="main"></main>
+<input type="file" id="file" accept=".json,.tsv,.txt,.csv,application/json,text/plain" hidden>
+
+<dialog id="menu">
+  <h2>Колода</h2>
+  <p id="menuInfo"></p>
+  <button id="impBtn">Загрузить файл колоды</button>
+  <button id="shufBtn">Перемешать порядок</button>
+  <button id="startBtn">Начать с первой карточки</button>
+  <button id="swapBtn">Сначала показывать немецкий</button>
+  <button id="resetBtn" class="danger">Сбросить все цвета</button>
+  <button id="delBtn" class="danger">Удалить колоду</button>
+  <button id="closeBtn">Закрыть</button>
+</dialog>
+<dialog id="confirm">
+  <h2 id="cTitle"></h2>
+  <p id="cText"></p>
+  <button id="cYes" class="danger">Да</button>
+  <button id="cNo">Отмена</button>
+</dialog>
+<div id="toast" role="status"></div>
+
+<script>
+{
+const KEY='karten.v1';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let st={cards:[],pos:0,filter:'all',flipped:false,deFirst:false};
+try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&Array.isArray(s.cards))st={...st,...s}}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){toast('Не удалось сохранить прогресс')}};
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+const match=c=>({all:1,todo:c.s!==1,red:c.s===3,yellow:c.s===2,new:!c.s})[st.filter];
+function findFrom(i,dir=1){const n=st.cards.length;for(let k=0;k<n;k++){const j=((i+dir*k)%n+n)%n;if(match(st.cards[j]))return j}return -1}
+
+function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.opacity=0,2200)}
+
+function render(){
+  $('filter').value=st.filter;
+  const n=st.cards.length,cnt=[0,0,0,0];st.cards.forEach(c=>cnt[c.s||0]++);
+  $('stats').innerHTML=n?[['var(--g)','зелёные',cnt[1]],['var(--y)','жёлтые',cnt[2]],['var(--r)','красные',cnt[3]],['rgba(255,255,255,.4)','новые',cnt[0]]]
+    .map(([c,l,v])=>`<span><b style="background:${c}"></b>${l}: ${v}</span>`).join(''):'';
+  $('bar').innerHTML=n?[[cnt[1],'var(--g)'],[cnt[2],'var(--y)'],[cnt[3],'var(--r)']].map(([v,c])=>`<i style="width:${v/n*100}%;background:${c}"></i>`).join(''):'';
+  const m=$('main');
+  if(!n){m.innerHTML=`<div class="empty"><div style="font-size:22px;font-weight:600">Колода пуста</div><div>Загрузи файл колоды (.json), который я подготовлю из твоего текста.</div><button id="eImp" style="background:#fff;color:#14213d;font-weight:600">Загрузить файл</button></div>`;$('eImp').onclick=()=>$('file').click();return}
+  const i=findFrom(st.pos);
+  if(i<0){m.innerHTML=`<div class="empty"><div style="font-size:22px;font-weight:600">В этом фильтре карточек нет</div><button id="eAll">Показать все</button></div>`;$('eAll').onclick=()=>{st.filter='all';save();render()};return}
+  if(i!==st.pos){st.pos=i;st.flipped=false;save()}
+  const c=st.cards[i],showDe=st.flipped!==st.deFirst;
+  m.innerHTML=`<div id="card" class="s${c.s||0}" role="button" tabindex="0" aria-label="Перевернуть карточку">
+    <span class="side">${showDe?'Deutsch':'Русский'}</span><span class="num">${i+1} / ${n}</span>
+    <div class="txt">${esc(showDe?c.de:(c.ru||'— перевода нет —'))}</div>
+    ${st.flipped?`<div class="sub">${esc(showDe?c.ru:c.de)}</div>`:''}
+    <span class="hint">${st.flipped?'':'нажми, чтобы перевернуть'}</span></div>
+    <div class="btns"><button id="bg">Знаю</button><button id="by">Сомневаюсь</button><button id="br">Не знаю</button></div>
+    <div class="nav"><button id="prev">← Назад</button><button id="next">Пропустить →</button></div>`;
+  $('card').onclick=flip;
+  $('card').onkeydown=e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();flip()}};
+  $('bg').onclick=()=>mark(1);$('by').onclick=()=>mark(2);$('br').onclick=()=>mark(3);
+  $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+}
+function flip(){st.flipped=!st.flipped;save();render()}
+function step(d){const n=st.cards.length;const j=findFrom(((st.pos+d)%n+n)%n,d);if(j>=0)st.pos=j;st.flipped=false;save();render()}
+function mark(s){const c=st.cards[st.pos];c.s=s;const n=st.cards.length;
+  const j=findFrom((st.pos+1)%n);st.pos=j<0?st.pos:j;st.flipped=false;save();render()}
+
+function parse(text,name){
+  text=text.replace(/^\uFEFF/,'');
+  let items=[];
+  if(/^\s*[\[{]/.test(text)){const d=JSON.parse(text);const arr=Array.isArray(d)?d:(d.cards||[]);items=arr.map(x=>({de:String(x.de||'').trim(),ru:String(x.ru||'').trim()}))}
+  else items=text.split(/\r?\n/).map(l=>l.split('\t')).filter(p=>p.length>=2).map(([de,ru])=>({de:de.trim(),ru:ru.trim()}));
+  return items.filter(x=>x.de);
+}
+$('file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{
+    const items=parse(await f.text(),f.name);
+    if(!items.length){toast('В файле не нашлось карточек');return}
+    const byDe=new Map(st.cards.map(c=>[c.de,c]));let added=0,upd=0;
+    for(const it of items){const c=byDe.get(it.de);if(c){if(it.ru&&c.ru!==it.ru){c.ru=it.ru;upd++}}else{const nc={de:it.de,ru:it.ru,s:0};st.cards.push(nc);byDe.set(it.de,nc);added++}}
+    save();$('menu').close();render();toast(`Добавлено: ${added}${upd?`, обновлено: ${upd}`:''}`);
+  }catch(err){toast('Не получилось прочитать файл')}
+};
+function ask(title,text,fn){$('cTitle').textContent=title;$('cText').textContent=text;$('cYes').onclick=()=>{$('confirm').close();fn()};$('confirm').showModal()}
+$('filter').onchange=e=>{st.filter=e.target.value;st.flipped=false;save();render()};
+$('menuBtn').onclick=()=>{$('menuInfo').textContent=`Карточек: ${st.cards.length}. Прогресс хранится на этом телефоне.`;$('swapBtn').textContent=st.deFirst?'Сначала показывать русский':'Сначала показывать немецкий';$('menu').showModal()};
+$('closeBtn').onclick=()=>$('menu').close();
+$('impBtn').onclick=()=>$('file').click();
+$('startBtn').onclick=()=>{st.pos=0;st.flipped=false;save();$('menu').close();render()};
+$('swapBtn').onclick=()=>{st.deFirst=!st.deFirst;st.flipped=false;save();$('menu').close();render()};
+$('shufBtn').onclick=()=>ask('Перемешать карточки?','Цвета сохранятся, поменяется только порядок.',()=>{const a=st.cards;for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}st.pos=0;st.flipped=false;save();$('menu').close();render()});
+$('resetBtn').onclick=()=>ask('Сбросить все цвета?','Все карточки снова станут новыми.',()=>{st.cards.forEach(c=>c.s=0);st.pos=0;save();$('menu').close();render()});
+$('delBtn').onclick=()=>ask('Удалить колоду?','Карточки и прогресс будут удалены с телефона.',()=>{st.cards=[];st.pos=0;save();$('menu').close();render()});
+render();
+}
+</script>
+</body>
+</html>
